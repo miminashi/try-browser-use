@@ -1,28 +1,35 @@
+import datetime
 from browser_use import Agent, ChatOpenAI, BrowserSession
 import asyncio
-import logging
 import time
+import sys
 
-# ロガーの設定
-logger = logging.getLogger('ExperimentLogger')
-logger.setLevel(logging.INFO)
-handler = logging.FileHandler('experiment.log')
-handler.setLevel(logging.INFO)
-formatter = logging.Formatter('%(asctime)s - %(message)s')
-handler.setFormatter(formatter)
-logger.addHandler(handler)
+TASK = f"Googleで「しぐれうい」を検索して、検索結果の1ページ目に表示されているサイトのタイトルとURLの組を{{num_titles}}個教えてください。"
+#MAX_TITLES = 10
+MAX_TITLES = 2
+#ATTEMPTS_PER_TITLE_COUNT = 3
+ATTEMPTS_PER_TITLE_COUNT = 1
 
-async def run_single_experiment(llm, num_titles, attempt_num):
+PROCESS_START_TIME_STR = datetime.datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+GLOBAL_LOG_FILENAME = f"experiment_{PROCESS_START_TIME_STR}.log"
+GLOBAL_LOG_PATH = f"log/{GLOBAL_LOG_FILENAME}"
+#TASK = f"Googleで「しぐれうい」を検索して、検索結果の1ページ目に表示されているサイトのタイトルとURLの組を{num_titles}個教えてください。"
+
+# Create an empty log file immediately
+with open(GLOBAL_LOG_PATH, "w", encoding="utf-8") as f:
+    f.write(GLOBAL_LOG_FILENAME + "\n\n")
+    f.write("Task:\n" + TASK + "\n\n")
+
+
+async def run_single_experiment(llm, num_titles, attempt_num, browser_session):
     """1回の実験を実行し、結果をログに記録する"""
-    print(f"--- Running experiment: {num_titles} titles, attempt {attempt_num}/3 ---")
+    #print(f"--- Running experiment: {num_titles} titles, attempt {attempt_num}/3 ---")
+    print(f"--- Running experiment: {num_titles} titles, attempt {attempt_num}/{ATTEMPTS_PER_TITLE_COUNT} ---")
 
-    browser_session = BrowserSession(
-        headless=False,  # ブラウザウィンドウを表示
-        window_size={"width": 1280, "height": 1024},  # ウィンドウサイズ
-        viewport={"width": 1248, "height": 895},     # 表示領域サイズ
-    )
+    #task = f"Googleで「しぐれうい」を検索して、検索結果の1ページ目に表示されているサイトのタイトルを{num_titles}個教えてください。"
+    task = f"Googleで「しぐれうい」を検索して、検索結果の1ページ目に表示されているサイトのタイトルとURLの組を{num_titles}個教えてください。"
 
-    task = f"Googleで「しぐれうい」を検索して、検索結果の1ページ目に表示されているサイトのタイトルを{num_titles}個教えてください。"
+    await browser_session.start()
 
     agent = Agent(
         task=task,
@@ -43,17 +50,24 @@ async def run_single_experiment(llm, num_titles, attempt_num):
         # エラーを捕捉せずに final_result() メソッドを直接呼び出す
         final_result_text = history.final_result()
 
-    # 結果をロギング
-    log_message = (
-        f"Titles: {num_titles}, Attempt: {attempt_num}, "
-        f"ExecutionTime: {execution_time:.2f}s, "
-        f"FinalResult: {final_result_text}"
-    )
-    logger.info(log_message)
-    print(log_message)
+    # 結果をファイルに書き込む
+    timestamp = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S,%f')[:-3]
 
-    # 各実行の後に空行をログに書き込む
-    logger.info("")
+    log_content = f"""------------------------------
+Titles: {num_titles}, Attempt: {attempt_num}
+{timestamp}
+ExecutionTime: {execution_time:.2f}s
+
+{final_result_text}
+
+
+"""
+
+    with open(GLOBAL_LOG_PATH, "a", encoding="utf-8") as f:
+        f.write(log_content)
+
+    print("\n")
+    #await browser_session.stop()
 
 async def example():
     llm = ChatOpenAI(
@@ -64,9 +78,19 @@ async def example():
         timeout=300
     )
 
-    for num_titles in range(1, 11):  # 1から10までタイトル数を増やす
-        for i in range(3):  # 各タイトル数で3回実行
-            await run_single_experiment(llm, num_titles, i + 1)
+    browser_session = BrowserSession(
+        headless=False,  # ブラウザウィンドウを表示
+        window_size={"width": 1280, "height": 1024},  # ウィンドウサイズ
+        viewport={"width": 1248, "height": 895},     # 表示領域サイズ
+        cdp_url="http://localhost:9222",
+        keep_alive=True
+    )
+
+    for num_titles in range(1, MAX_TITLES + 1):  # 1からMAX_TITLESまでタイトル数を増やす
+        for i in range(ATTEMPTS_PER_TITLE_COUNT):  # 各タイトル数でATTEMPTS_PER_TITLE_COUNT回実行
+            await run_single_experiment(llm, num_titles, i + 1, browser_session)
+
+    await browser_session.stop()
 
 if __name__ == "__main__":
     asyncio.run(example())
