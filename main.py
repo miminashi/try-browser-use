@@ -3,6 +3,7 @@ from browser_use import Agent, ChatOpenAI, BrowserSession
 import asyncio
 import time
 import sys
+import httpx
 
 TASK = f"Googleで「しぐれうい」を検索して、検索結果の1ページ目に表示されているサイトのタイトルとURLの組を{{num_titles}}個教えてください。"
 #MAX_TITLES = 10
@@ -21,7 +22,7 @@ with open(GLOBAL_LOG_PATH, "w", encoding="utf-8") as f:
     f.write("Task:\n" + TASK + "\n\n")
 
 
-async def run_single_experiment(llm, num_titles, attempt_num, browser_session):
+async def run_single_experiment(llm, num_titles, attempt_num):
     """1回の実験を実行し、結果をログに記録する"""
     #print(f"--- Running experiment: {num_titles} titles, attempt {attempt_num}/3 ---")
     print(f"--- Running experiment: {num_titles} titles, attempt {attempt_num}/{ATTEMPTS_PER_TITLE_COUNT} ---")
@@ -29,7 +30,24 @@ async def run_single_experiment(llm, num_titles, attempt_num, browser_session):
     #task = f"Googleで「しぐれうい」を検索して、検索結果の1ページ目に表示されているサイトのタイトルを{num_titles}個教えてください。"
     task = f"Googleで「しぐれうい」を検索して、検索結果の1ページ目に表示されているサイトのタイトルとURLの組を{num_titles}個教えてください。"
 
-    await browser_session.start()
+
+    print("Restarting Chromium...")
+    try:
+        async with httpx.AsyncClient() as client:
+            response = await client.post("http://localhost:9224/restart-chromium", timeout=10)
+            response.raise_for_status()
+            print(f"Chromium restart initiated: {response.json()}")
+    except httpx.RequestError as e:
+        print(f"Error restarting Chromium: {e}")
+    except httpx.HTTPStatusError as e:
+        print(f"Error restarting Chromium: {e.response.status_code} - {e.response.text}")
+
+    browser_session = BrowserSession(
+        headless=False,  # ブラウザウィンドウを表示
+        window_size={"width": 1280, "height": 1024},  # ウィンドウサイズ
+        viewport={"width": 1248, "height": 895},     # 表示領域サイズ
+        cdp_url="http://localhost:9222"
+    )
 
     agent = Agent(
         task=task,
@@ -67,7 +85,6 @@ ExecutionTime: {execution_time:.2f}s
         f.write(log_content)
 
     print("\n")
-    #await browser_session.stop()
 
 async def example():
     llm = ChatOpenAI(
@@ -78,19 +95,9 @@ async def example():
         timeout=300
     )
 
-    browser_session = BrowserSession(
-        headless=False,  # ブラウザウィンドウを表示
-        window_size={"width": 1280, "height": 1024},  # ウィンドウサイズ
-        viewport={"width": 1248, "height": 895},     # 表示領域サイズ
-        cdp_url="http://localhost:9222",
-        keep_alive=True
-    )
-
     for num_titles in range(1, MAX_TITLES + 1):  # 1からMAX_TITLESまでタイトル数を増やす
         for i in range(ATTEMPTS_PER_TITLE_COUNT):  # 各タイトル数でATTEMPTS_PER_TITLE_COUNT回実行
-            await run_single_experiment(llm, num_titles, i + 1, browser_session)
-
-    await browser_session.stop()
+            await run_single_experiment(llm, num_titles, i + 1)
 
 if __name__ == "__main__":
     asyncio.run(example())
