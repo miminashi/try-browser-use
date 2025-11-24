@@ -5,5 +5,9 @@ description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
-    "browser-use>=0.9.5",
+    #"browser-use>=0.9.5",
+    "browser-use",
 ]
+
+[tool.uv.sources]
+browser-use = { path = "/home/miminashi/projects/miminashi/browser-use", editable = true }
